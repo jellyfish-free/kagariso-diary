@@ -1,4 +1,4 @@
-import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js';
+import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.2.1';
 const $=s=>document.querySelector(s), main=$('#main'), enc=new TextEncoder(), dec=new TextDecoder();
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -8,7 +8,7 @@ const hmac=async(k,s)=>hex(await crypto.subtle.sign('HMAC',await crypto.subtle.i
 const pad=(n,l=3)=>String(n).padStart(l,'0');
 const coverFile=n=>`images/diary${pad(n,4)}.webp`;
 const iconFile=n=>`images/icon${pad(n,3)}.webp`;
-const stampFile=n=>`images/stamp${pad(n,3)}.webp`;
+const stampFile=n=>`images/stamp${pad(n,2)}.webp`;
 
 let state;try{state=JSON.parse(localStorage.getItem('white-diary-v1'))}catch{}
 if(!state?.master)state={master:rnd(),books:{},account:null};
@@ -71,13 +71,13 @@ function coverNode(b,selected=false){
 }
 function iconNode(mark,mine=false,size='normal'){
   const wrap=el('span',undefined,'markicon '+size+(mine?' mine':''));
-  const idx=((mark||1)-1)%ICON_COUNT+1;
+  const idx=((Number(mark||1)-1+ICON_COUNT)%ICON_COUNT)+1;
   const img=el('img');
   img.src=iconFile(idx);
   img.alt='栞';
   wrap.append(img);
   if(mine)wrap.append(el('small','（あなた）'));
-  else wrap.append(el('small',`#${pad(idx)}`));
+  
   img.onerror=()=>{wrap.replaceChildren(el('span',legacyMark(mark||0))); if(mine)wrap.append(el('small','（あなた）'));};
   return wrap;
 }
@@ -139,7 +139,7 @@ function create(){
   p.append(el('p','好きな表紙を選べます。選ばなければ、ここで選んだ表紙で作成されます。','muted'));
   const previewWrap=el('div',undefined,'cover-preview');
   const fakeBook={serial:1,title:name.value,cover:{file:selectedCover},age:0};
-  const preview=coverNode(fakeBook,true);
+  let preview=coverNode(fakeBook,true);
   previewWrap.append(preview,button('ランダムに選び直す',()=>{selectedCover=pick(COVER_COUNT);drawPicker();},'ghost'));
   p.append(previewWrap);
   const picker=el('div',undefined,'coverpicker');
@@ -147,8 +147,7 @@ function create(){
     fakeBook.cover.file=selectedCover;
     const newPreview=coverNode(fakeBook,true);
     preview.replaceWith(newPreview);
-    previewWrap.firstChild?.remove?.();
-    previewWrap.prepend(newPreview);
+    preview=newPreview;
     picker.replaceChildren();
     for(let i=1;i<=COVER_COUNT;i++){
       const item=button('',()=>{selectedCover=i;drawPicker()},'coverpick'+(i===selectedCover?' active':''));
