@@ -60,3 +60,16 @@ label{display:block;margin:16px 0 6px}
 hr{border:0;border-top:1px solid #68523d;margin:18px 0}footer{text-align:center}a{color:#e4c28d}progress{width:100%;accent-color:#bda175}
 @media(max-width:480px){header,main{padding:14px}.choices{grid-template-columns:1fr}.shelf{grid-template-columns:repeat(2,minmax(0,1fr))}.booktop{align-items:stretch}.bookmeta{flex-direction:column;align-items:flex-start}}
 @media(prefers-reduced-motion:reduce){.ink{animation:none}}
+
+/* v0.2.2: 本棚の背景、紙の繊維、白いスタンプ選択欄 */
+body{position:relative;isolation:isolate}
+body[data-screen="home"]::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url("images/bookRack.webp") center center / cover no-repeat;opacity:.5}
+body[data-screen="home"] header,body[data-screen="home"] main,body[data-screen="home"] footer{text-shadow:0 1px 4px #160e09,0 0 8px #160e09}
+body[data-screen="home"] .shelf{background:#211b185c;border-radius:5px;padding:14px 10px 18px}
+.paper{background-color:#eee0c4;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72 .25' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.19'/%3E%3C/svg%3E"),radial-gradient(ellipse at 45% 38%,#fff5dd 0%,#f0e3c7 65%,#d4bd95 100%);background-blend-mode:multiply,normal;box-shadow:inset 0 0 28px #86603b36,inset 0 0 4px #997b5266,0 3px 7px #0003;border:1px solid #c9b48e}
+.paper.age-3{background-color:#e1cda6}.paper.age-4{background-color:#d8bf94}.paper.age-5{background-color:#cbb084}
+.stampgrid{background:#fff;border:1px solid #d8cbb7;border-radius:8px;padding:10px;color:#382c22;color-scheme:light}
+.stampgrid .stampchoice{background:#fff;color:#382c22;border:1px solid #d6d0c7;min-height:48px}
+.stampgrid .stampchoice img{object-fit:contain}
+.stampgrid .stampchoice:hover:not(:disabled){background:#f5f0e7;border-color:#9a7950}
+.stampgrid .stampchoice.active{background:#fff;border-color:#98764a;outline:2px solid #98764a;outline-offset:1px}

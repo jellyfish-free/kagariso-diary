@@ -1,4 +1,4 @@
-import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.2.1';
+import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.2.2';
 const $=s=>document.querySelector(s), main=$('#main'), enc=new TextEncoder(), dec=new TextDecoder();
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -29,7 +29,7 @@ async function api(path,method='GET',data,book){
 }
 function button(t,fn,cls){const b=el('button',t,cls);b.type='button';b.onclick=fn;return b}
 function panel(title){const p=el('section',undefined,'panel');if(title)p.append(el('h2',title));return p}
-function start(s){screen=s;generation++;main.replaceChildren();return generation}
+function start(s){screen=s;document.body.dataset.screen=s;generation++;main.replaceChildren();return generation}
 function message(s){main.prepend(el('p',s,'error'))}
 function safe(fn){return async()=>{if(busy)return;busy=true;try{await fn()}catch(e){message(e.message)}finally{busy=false}}}
 function label(p,t,n){const l=el('label',t);l.append(n);p.append(l);return n}
