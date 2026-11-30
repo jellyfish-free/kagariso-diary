@@ -1,3 +1,3 @@
-// Worker の公開URLに変更してください（末尾の / は不要）
-export const API = 'https://kagariso-diary-api.REPLACE.workers.dev';
+// Workerの公開URL
+export const API = 'https://kagariso-diary-api.jinchyo-hiromi.workers.dev';
 export const SYMBOLS = Array.from('☾☆✿❦♧♢♤♡☀☁❄✧✦❀❁✴✵✶✷✸✹✺✻✼✽✾❃❇❈❉❊❋♬♪♩⚘⚜☘☽◈');
