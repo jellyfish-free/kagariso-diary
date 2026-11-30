@@ -1,4 +1,4 @@
-import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.2.2';
+import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.2.3';
 const $=s=>document.querySelector(s), main=$('#main'), enc=new TextEncoder(), dec=new TextDecoder();
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -81,8 +81,8 @@ function iconNode(mark,mine=false,size='normal'){
   img.onerror=()=>{wrap.replaceChildren(el('span',legacyMark(mark||0))); if(mine)wrap.append(el('small','（あなた）'));};
   return wrap;
 }
-function merge(a,b){const out={...a};for(const [id,v] of Object.entries(b||{})){const old=out[id];out[id]=old?{...((v.t||0)>(old.t||0)?v:old),seen:Math.max(old.seen||0,v.seen||0)}:v}return out}
-function touch(id,changes){state.books[id]={...state.books[id],...changes,t:Date.now()};save();syncQueue=syncQueue.catch(()=>{}).then(sync);syncQueue.catch(e=>message('引き継ぎ保存に失敗：'+e.message));}
+function merge(a,b){const out={...a};for(const [id,v] of Object.entries(b||{})){const old=out[id];out[id]=old?{...((v.t||0)>(old.t||0)?v:old),seen:Math.max(old.seen||0,v.seen||0),reported:!!(old.reported||v.reported),reportRead:{...old.reportRead,...v.reportRead},participant:!!(old.participant||v.participant||old.seen||v.seen)}:v}return out}
+function touch(id,changes){state.books[id]={...state.books[id],...changes,...(changes.seen!==undefined?{participant:true}:{}),t:Date.now()};save();syncQueue=syncQueue.catch(()=>{}).then(sync);syncQueue.catch(e=>message('引き継ぎ保存に失敗：'+e.message));}
 async function derive(id,pw){const key=await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']);const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:bytes(id),iterations:600000,hash:'SHA-256'},key,512));return {id,auth:hex(bits.slice(0,32)),crypt:hex(bits.slice(32))}}
 async function seal(a,data){const iv=crypto.getRandomValues(new Uint8Array(12)),k=await crypto.subtle.importKey('raw',bytes(a.crypt),'AES-GCM',false,['encrypt']);return hex(iv)+hex(await crypto.subtle.encrypt({name:'AES-GCM',iv},k,enc.encode(JSON.stringify(data))))}
 async function unseal(a,blob){const k=await crypto.subtle.importKey('raw',bytes(a.crypt),'AES-GCM',false,['decrypt']);return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(blob.slice(0,24))},k,bytes(blob.slice(24))))) }
@@ -111,7 +111,7 @@ async function home(){
         const meta=el('small');
         meta.textContent=b.age>=30?'白紙に還った':b.kind==='private'?(b.paired?'二人の日記帳':'返事を待つ二人の日記帳'):'みんなの交換日記';
         const status=el('small');
-        status.textContent=b.age>=30?'':state.books[b.id]&&b.used>(state.books[b.id].seen||0)&&!b.mineLast?'新しい書き込み':b.mineLast?'返事待ち':`${b.used}頁`;
+        status.textContent=b.age>=30?'':(state.books[b.id]?.participant||state.books[b.id]?.seen)&&b.used>(state.books[b.id].seen||0)&&!b.mineLast?'新しい書き込み':b.mineLast?'返事待ち':`${b.used}頁`;
         card.append(meta,status);
         shelf.append(card);
       }
@@ -301,15 +301,29 @@ function report(id,entry){
   for(const s of ['誹謗中傷・嫌がらせ','個人情報','荒らし','不適切な内容','その他'])reason.append(el('option',s));
   label(p,'理由',reason);
   const detail=el('textarea');detail.maxLength=1000;label(p,'補足（任意）',detail);
-  p.append(button('通報する',safe(async()=>{await api('/books/'+id+'/report','POST',{entry,reason:reason.value,detail:detail.value},id);await openBook(id);main.prepend(el('p','通報を受け付けました。'))}),'primary'),button('戻る',()=>openBook(id)));
+  p.append(button('通報する',safe(async()=>{touch(id,{reported:true});await api('/books/'+id+'/report','POST',{entry,reason:reason.value,detail:detail.value},id);await notices();main.prepend(el('p','通報を受け付けました。'))}),'primary'),button('戻る',()=>openBook(id)));
   main.append(p);
 }
 
+async function reportNotices(){
+ const ids=Object.keys(state.books); // includes older participating books
+ const results=await Promise.allSettled(ids.map(async id=>({book:id,rows:await api('/books/'+id+'/report-status','GET',undefined,id)})));
+ return results.filter(r=>r.status==='fulfilled').flatMap(r=>r.value.rows.map(v=>({...v,book:r.value.book}))).sort((a,b)=>b.created-a.created);
+}
+const unreadReport=r=>!!r.resolved&&!state.books[r.book]?.reportRead?.[r.id];
+async function refreshBadge(){
+ const owner=state.master;const [list,reports]=await Promise.all([shelfData(),reportNotices()]);if(owner!==state.master)return;
+ const n=list.filter(b=>(state.books[b.id]?.participant||state.books[b.id]?.seen)&&b.age<30&&b.used>(state.books[b.id].seen||0)&&!b.mineLast).length+reports.filter(unreadReport).length;
+ $('#notice').textContent=n?`お知らせ (${n})`:'お知らせ';
+}
 async function notices(){
-  const g=start('notice');
-  const p=panel('日記帳からのお知らせ');
-  main.append(p);
-  try{const books=await shelfData();if(g!==generation)return;const ns=books.filter(b=>state.books[b.id]&&b.age<30&&b.used>(state.books[b.id].seen||0)&&!b.mineLast);for(const b of ns)p.append(button(`${title(b)} — 新しい言葉が綴られています`,()=>openBook(b.id)));if(!ns.length)p.append(el('p','新しいお知らせはありません。','muted'))}catch(e){message(e.message)}
+ const g=start('notice'),owner=state.master;const p=panel('日記帳からのお知らせ');main.append(p);
+ try{const [books,reports]=await Promise.all([shelfData(),reportNotices()]);if(g!==generation||owner!==state.master)return;
+ const ns=books.filter(b=>(state.books[b.id]?.participant||state.books[b.id]?.seen)&&b.age<30&&b.used>(state.books[b.id].seen||0)&&!b.mineLast);
+ for(const b of ns)p.append(button(`${title(b)} — 新しい言葉が綴られています`,()=>openBook(b.id)));
+ if(reports.length){p.append(el('h3','管理からのお知らせ'));for(const r of reports){const item=el('div',undefined,'report-notice'+(unreadReport(r)?' unread':''));item.append(el('strong',`第${pad(r.serial)}冊への通報`),el('p',r.resolved?'管理人が通報内容を確認し、対応を完了しました。':'管理人の対応をお待ちください。'));if(unreadReport(r)){const read=button('確認しました',()=>{touch(r.book,{reportRead:{...state.books[r.book]?.reportRead,[r.id]:true}});notices()});item.append(read)}p.append(item)}}
+ if(!ns.length&&!reports.length)p.append(el('p','新しいお知らせはありません。','muted'));refreshBadge().catch(()=>{});
+ }catch(e){if(g===generation)message(e.message)}
 }
 
 function settings(){
@@ -330,7 +344,5 @@ function settings(){
 
 $('#home').onclick=home;$('#new').onclick=create;$('#notice').onclick=notices;$('#settings').onclick=settings;
 home();
-setInterval(async()=>{
-  if(screen==='home'&&!busy)home();
-  try{const list=await shelfData();const n=list.filter(b=>state.books[b.id]&&b.age<30&&b.used>(state.books[b.id].seen||0)&&!b.mineLast).length;$('#notice').textContent=n?`お知らせ (${n})`:'お知らせ'}catch{}
-},45000);
+refreshBadge().catch(()=>{});
+setInterval(async()=>{if(screen==='home'&&!busy)home();try{await refreshBadge()}catch{}},45000);
