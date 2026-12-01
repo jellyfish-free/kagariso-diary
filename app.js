@@ -1,4 +1,4 @@
-import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.3.0';
+import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.3.2';
 const $=s=>document.querySelector(s), main=$('#main'), enc=new TextEncoder(), dec=new TextDecoder();
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -281,7 +281,7 @@ async function openBook(id,animate=false){
       if(paper.isConnected&&window.scrollY!==scrollY)window.scrollTo({top:scrollY,behavior:'instant'});
     }
     render();
-    p.append(paper,paging);
+    const paperFrame=el('div',undefined,'paper-frame');paperFrame.append(paper);p.append(paperFrame,paging);const fitPaper=()=>{const width=paperFrame.clientWidth;if(width>0)paper.style.zoom=String(Math.min(width,720)/480)};const observer=new ResizeObserver(()=>{if(g!==generation){observer.disconnect();return}fitPaper()});observer.observe(paperFrame);requestAnimationFrame(fitPaper);
     if(b.max!==null){
       p.append(el('p',`残り ${b.max-b.used} / ${b.max} 頁`));
       const pr=el('progress');pr.max=b.max;pr.value=b.used;p.append(pr);
@@ -350,36 +350,46 @@ const appBase=new URL('./',location.href);
 function pushScope(token){return new URL('push/'+token+'/',appBase).href}
 function decode64(s){return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0))}
 async function activeReg(reg){for(let i=0;i<100;i++){if(reg.active?.state==='activated')return reg;await new Promise(r=>setTimeout(r,100))}throw Error('通知の準備に時間がかかっています。再度お試しください。')}
+const preparedPush=new Map();
+let preparedKey=null;
+async function preparePush(id,kind='book'){
+ const k=pushId(id,kind),old=pushPrefs.records[k];if(old&&old.owner!==state.master)throw Error('以前の利用者の通知を解除してください。');
+ if(preparedPush.has(k))return preparedPush.get(k);
+ const token=old?.token||crypto.randomUUID(),owner=state.master;
+ const reg=await activeReg(await navigator.serviceWorker.register(new URL('sw.js?v=0.3.2',appBase),{scope:pushScope(token)}));
+ const sub=await reg.pushManager.getSubscription();const v={token,reg,sub,owner};preparedPush.set(k,v);return v;
+}
 async function enablePush(id,kind='book'){
  if(!pushSupported()||Notification.permission!=='granted')throw Error('先にこの端末の通知を許可してください。');
- const k=pushId(id,kind),old=pushPrefs.records[k];if(old&&old.owner!==state.master)throw Error('以前の利用者の通知を解除してください。');
- const {key}=await api('/push/key');if(!key)throw Error('管理人による通知設定がまだ完了していません。');
- const token=old?.token||crypto.randomUUID();const scope=pushScope(token);const reg=await activeReg(await navigator.serviceWorker.register(new URL('sw.js?v=0.3.0',appBase),{scope}));
- let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decode64(key)});
- try{await api('/books/'+id+'/push','POST',{action:'on',kind,endpoint:sub.endpoint},id)}catch(e){if(!old){await sub.unsubscribe().catch(()=>{});await reg.unregister().catch(()=>{})}throw e}
+ const k=pushId(id,kind),old=pushPrefs.records[k],v=preparedPush.get(k);
+ if(!v||v.owner!==state.master||!preparedKey)throw Error('通知の準備中です。通知設定を開き直してからお試しください。');
+ // subscribe is invoked directly in the click handler, before any await when no subscription exists.
+ let sub;try{sub=v.sub||await v.reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:preparedKey})}catch(e){throw Error('端末の通知登録に失敗しました（'+e.name+'）。ホーム画面から開き、もう一度ONを押してください。')}
+ const j=sub.toJSON();try{await api('/books/'+id+'/push','POST',{action:'on',kind,endpoint:sub.endpoint,p256dh:j.keys?.p256dh,auth:j.keys?.auth},id)}catch(e){if(!old){await sub.unsubscribe().catch(()=>{});v.sub=null}throw e}
+ v.sub=sub;
  if(old?.endpoint&&old.endpoint!==sub.endpoint)await api('/books/'+id+'/push','POST',{action:'off',kind,endpoint:old.endpoint},id).catch(()=>{});
- pushPrefs.records[k]={id,kind,token,endpoint:sub.endpoint,owner:state.master};pushSave();
+ pushPrefs.records[k]={id,kind,token:v.token,endpoint:sub.endpoint,owner:state.master};pushSave();
 }
 async function disablePush(id,kind='book'){
  const k=pushId(id,kind),r=pushPrefs.records[k];if(!r)return;
  const regs=await navigator.serviceWorker.getRegistrations();const reg=regs.find(x=>x.scope===pushScope(r.token));
  if(r.owner===state.master)await api('/books/'+id+'/push','POST',{action:'off',kind,endpoint:r.endpoint},id);
  if(reg){const sub=await reg.pushManager.getSubscription();if(sub)await sub.unsubscribe();await reg.unregister()}
- delete pushPrefs.records[k];pushSave();
+ delete pushPrefs.records[k];preparedPush.delete(k);pushSave();
 }
 async function stopAllPush(){for(const r of Object.values(pushPrefs.records))await disablePush(r.id,r.kind);pushPrefs.enabled=false;pushSave()}
 let pushQueue=Promise.resolve();
 function autoPush(id,kind='book'){
  if(!pushPrefs.enabled||!pushSupported()||Notification.permission!=='granted'||(kind==='book'?!pushPrefs.auto:!pushPrefs.admin))return;
  if(pushPrefs.records[pushId(id,kind)]||pushPrefs.disabled?.[pushId(id,kind)])return;
- const owner=state.master;pushQueue=pushQueue.catch(()=>{}).then(()=>{if(pushPrefs.enabled&&owner===state.master)return enablePush(id,kind)}).catch(()=>{});
+ const owner=state.master;pushQueue=pushQueue.catch(()=>{}).then(async()=>{if(pushPrefs.enabled&&owner===state.master){const {key}=await api('/push/key');if(key)preparedKey=decode64(key);await preparePush(id,kind);return enablePush(id,kind)}}).catch(()=>{});
 }
 function settingsMenu(){start('settings-menu');const p=panel('設定');p.append(button('引き継ぎ',settings,'settings-item'),button('通知設定',notificationSettings,'settings-item'),button('本棚へ戻る',home));main.append(p)}
 function howTo(p){const d=el('details',undefined,'push-help');d.open=true;d.append(el('summary','通知設定の How to（端末別）'));for(const [heading,body] of [
  ['Windows・Mac（Chrome / Edge / Safari）','① このサイトを開く。② 設定 → 通知設定 → この端末で通知を有効にする。③ ブラウザの確認で許可。④ OSの通知設定でもブラウザの通知を許可。'],
  ['Android（Chromeなど）','① ブラウザでこのサイトを開く。② 設定 → 通知設定から許可する。③ Androidの設定でブラウザの通知が許可されていることを確認。'],
  ['iPhone・iPad（iOS / iPadOS 16.4以降）','① Safariでこのサイトを開く。② 共有ボタン → ホーム画面に追加。③ ホーム画面に追加したアイコンから開く。④ 設定 → 通知設定 → この端末で通知を有効にする → 許可。⑤ iPhoneの設定 → 通知でこのWebアプリを確認。'],
- ['引き継ぎ・通知が届かない場合','新しい端末では通知を再設定してください。通知拒否を解除するにはブラウザのサイト設定またはOSの通知設定を確認してください。集中モード、省電力設定、通信状態によって遅れることがあります。日記帳ごとにONにしたあとテスト通知をお試しください。']]){d.append(el('h3',heading),el('p',body))}p.append(d)}
+ ['引き継ぎ・通知が届かない場合','iPhoneでは新しい日記帳の通知登録に個別のON操作が必要な場合があります。以前のON設定はテスト通知で再登録されます。新しい端末では通知を再設定してください。通知拒否を解除するにはブラウザのサイト設定またはOSの通知設定を確認してください。集中モード、省電力設定、通信状態によって遅れることがあります。日記帳ごとにONにしたあとテスト通知をお試しください。']]){d.append(el('h3',heading),el('p',body))}p.append(d)}
 async function notificationSettings(){
  const g=start('push-settings'),p=panel('通知設定');main.append(p);p.append(el('p','通知はこの端末だけに設定されます。OFFにしてもアプリ内のお知らせは届きます。','muted'));
  if(!pushSupported())p.append(el('p','このブラウザではプッシュ通知を利用できません。iPhone・iPadはホーム画面に追加してから開いてください。','error'));
@@ -388,14 +398,16 @@ async function notificationSettings(){
   p.append(button(pushPrefs.enabled?'この端末のプッシュ通知を停止':'この端末で通知を有効にする',safe(async()=>{
    if(pushPrefs.enabled){pushPrefs.enabled=false;pushSave();await pushQueue;await stopAllPush();return notificationSettings()}
    const permission=await Notification.requestPermission();if(permission!=='granted')throw Error('通知が許可されませんでした。端末の設定を確認してください。');
-   const {key}=await api('/push/key');if(!key)throw Error('管理人による通知設定がまだ完了していません。');pushPrefs.enabled=true;pushSave();await notificationSettings();
+   const {key}=await api('/push/key');if(!key)throw Error('管理人による通知設定がまだ完了していません。');preparedKey=decode64(key);pushPrefs.enabled=true;pushSave();await notificationSettings();
   }),'primary'));
-  for(const [field,txt] of [['auto','新しく参加する日記帳の通知を自動でON'],['admin','管理からのお知らせの通知をON']]){const l=el('label',undefined,'push-toggle'),c=el('input');c.type='checkbox';c.checked=pushPrefs[field];c.onchange=safe(async()=>{pushPrefs[field]=c.checked;pushSave();if(field==='admin'){if(!c.checked){for(const r of Object.values(pushPrefs.records).filter(r=>r.kind==='report'))await disablePush(r.id,r.kind)}else if(pushPrefs.enabled){for(const id of Object.keys(state.books).filter(id=>state.books[id]?.reported)){try{await enablePush(id,'report')}catch(e){message(e.message)}}}}});l.append(c,el('span',txt));p.append(l)}
+  for(const [field,txt] of [['auto','新しく参加する日記帳の通知を自動でON'],['admin','管理からのお知らせの通知をON']]){const l=el('label',undefined,'push-toggle'),c=el('input');c.type='checkbox';c.checked=pushPrefs[field];c.onchange=safe(async()=>{pushPrefs[field]=c.checked;pushSave();if(field==='admin'){if(!c.checked){for(const r of Object.values(pushPrefs.records).filter(r=>r.kind==='report'))await disablePush(r.id,r.kind)}else if(pushPrefs.enabled){for(const id of Object.keys(state.books).filter(id=>state.books[id]?.reported)){try{await preparePush(id,'report');await enablePush(id,'report')}catch(e){message(e.message)}}}}});l.append(c,el('span',txt));p.append(l)}
   p.append(el('h3','日記帳ごとの更新通知'),el('p','参加済みの日記帳から選べます。','muted'));
   try{const books=(await shelfData()).filter(b=>b.member&&b.age<30);if(g!==generation)return;
-   for(const b of books){const k=pushId(b.id,'book'),row=el('div',undefined,'push-book'),info=el('div',undefined,'push-book-info');info.append(coverNode(b),el('strong',title(b)));const actions=el('div',undefined,'push-book-actions'),on=!!pushPrefs.records[k];const toggle=button(on?'ON → OFF':'OFF → ON',safe(async()=>{if(on){await disablePush(b.id);pushPrefs.disabled={...pushPrefs.disabled,[k]:true};pushSave()}else{if(!pushPrefs.enabled)throw Error('先にこの端末の通知を有効にしてください。');await enablePush(b.id);delete (pushPrefs.disabled||{})[k];pushSave()}await notificationSettings()}),on?'active':'');actions.append(toggle);if(on)actions.append(button('テスト通知',safe(async()=>{const r=pushPrefs.records[k];await api('/books/'+b.id+'/push','POST',{action:'test',kind:'book',endpoint:r.endpoint},b.id);message('通知サービスがテスト通知を受け付けました。端末をご確認ください。')})));row.append(info,actions);p.append(row)}
+   if(pushPrefs.enabled&&Notification.permission==='granted'){const {key}=await api('/push/key');if(key)preparedKey=decode64(key);}
+   if(g!==generation)return;
+   for(const b of books){const k=pushId(b.id,'book'),row=el('div',undefined,'push-book'),info=el('div',undefined,'push-book-info');info.append(coverNode(b),el('strong',title(b)));const actions=el('div',undefined,'push-book-actions'),on=!!pushPrefs.records[k];const toggle=button(on?'ON → OFF':'OFF → ON',safe(async()=>{if(on){await disablePush(b.id);pushPrefs.disabled={...pushPrefs.disabled,[k]:true};pushSave()}else{if(!pushPrefs.enabled)throw Error('先にこの端末の通知を有効にしてください。');await enablePush(b.id);delete (pushPrefs.disabled||{})[k];pushSave()}await notificationSettings()}),on?'active':'');actions.append(toggle);if(on)actions.append(button('テスト通知',safe(async()=>{await enablePush(b.id);const r=pushPrefs.records[k];await api('/books/'+b.id+'/push','POST',{action:'test',kind:'book',endpoint:r.endpoint},b.id);message('通知サービスがテスト通知を受け付けました。端末をご確認ください。')})));row.append(info,actions);p.append(row);if(pushPrefs.enabled&&Notification.permission==='granted'){for(const btn of actions.querySelectorAll('button'))btn.disabled=true;preparePush(b.id).then(()=>{for(const btn of actions.querySelectorAll('button'))btn.disabled=false}).catch(e=>{row.append(el('p','通知準備エラー：'+e.message,'error'));if(on)toggle.disabled=false})}}
    if(!books.length)p.append(el('p','まだ参加している日記帳はありません。','muted'));
-   if(pushPrefs.enabled&&pushPrefs.admin){const ids=Object.keys(state.books).filter(id=>state.books[id]?.reported);if(ids.length)p.append(button('過去の通報の通知も有効にする',safe(async()=>{for(const id of ids)await enablePush(id,'report');message('通報の通知を登録しました。')})))}
+   if(pushPrefs.enabled&&pushPrefs.admin){const ids=Object.keys(state.books).filter(id=>state.books[id]?.reported);if(ids.length)p.append(el('h3','通報への対応通知'));for(const id of ids){const btn=button('通報への通知を登録・更新',safe(async()=>{await enablePush(id,'report');btn.textContent='登録済み（更新可能）'}));btn.disabled=true;p.append(btn);preparePush(id,'report').then(()=>{btn.disabled=false}).catch(e=>p.append(el('p','通報通知の準備エラー：'+e.message,'error')));}}
   }catch(e){if(g===generation)p.append(el('p',e.message,'error'))}
  }
  if(g!==generation)return;howTo(p);p.append(button('設定へ戻る',settingsMenu));
@@ -413,7 +425,7 @@ function settings(){
   }
   const r=panel('別の端末から引き継ぐ');
   const id=label(r,'引き継ぎID',input()),pw=label(r,'パスワード',input('password'));
-  r.append(button('引き継ぐ',safe(async()=>{if(!/^[a-f0-9]{64}$/.test(id.value.trim()))throw Error('引き継ぎIDを確認してください');if(!confirm('現在この端末にある記録を置き換えます。よろしいですか？'))return;const a=await derive(id.value.trim(),pw.value),v=await api('/vault/read','POST',{id:a.id,auth:a.auth}),data=await unseal(a,v.blob);await pushQueue;await stopAllPush();pushPrefs.disabled={};pushSave();state={...data,account:a};save();home()}),'primary'));
+  r.append(button('引き継ぐ',safe(async()=>{if(!/^[a-f0-9]{64}$/.test(id.value.trim()))throw Error('引き継ぎIDを確認してください');if(!confirm('現在この端末にある記録を置き換えます。よろしいですか？'))return;const a=await derive(id.value.trim(),pw.value),v=await api('/vault/read','POST',{id:a.id,auth:a.auth}),data=await unseal(a,v.blob);await pushQueue;await stopAllPush();pushPrefs.disabled={};pushSave();preparedPush.clear();state={...data,account:a};save();home()}),'primary'));
   p.append(button('設定へ戻る',settingsMenu));main.append(p,r);
 }
 
