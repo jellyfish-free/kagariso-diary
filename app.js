@@ -1,4 +1,4 @@
-import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.3.2';
+import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.3.3';
 const $=s=>document.querySelector(s), main=$('#main'), enc=new TextEncoder(), dec=new TextDecoder();
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -356,7 +356,7 @@ async function preparePush(id,kind='book'){
  const k=pushId(id,kind),old=pushPrefs.records[k];if(old&&old.owner!==state.master)throw Error('以前の利用者の通知を解除してください。');
  if(preparedPush.has(k))return preparedPush.get(k);
  const token=old?.token||crypto.randomUUID(),owner=state.master;
- const reg=await activeReg(await navigator.serviceWorker.register(new URL('sw.js?v=0.3.2',appBase),{scope:pushScope(token)}));
+ const reg=await activeReg(await navigator.serviceWorker.register(new URL('sw.js?v=0.3.3',appBase),{scope:pushScope(token)}));
  const sub=await reg.pushManager.getSubscription();const v={token,reg,sub,owner};preparedPush.set(k,v);return v;
 }
 async function enablePush(id,kind='book'){
@@ -384,7 +384,7 @@ function autoPush(id,kind='book'){
  if(pushPrefs.records[pushId(id,kind)]||pushPrefs.disabled?.[pushId(id,kind)])return;
  const owner=state.master;pushQueue=pushQueue.catch(()=>{}).then(async()=>{if(pushPrefs.enabled&&owner===state.master){const {key}=await api('/push/key');if(key)preparedKey=decode64(key);await preparePush(id,kind);return enablePush(id,kind)}}).catch(()=>{});
 }
-function settingsMenu(){start('settings-menu');const p=panel('設定');p.append(button('引き継ぎ',settings,'settings-item'),button('通知設定',notificationSettings,'settings-item'),button('本棚へ戻る',home));main.append(p)}
+function settingsMenu(){start('settings-menu');const p=panel('設定');p.append(button('引き継ぎ',settings,'settings-item'),button('通知設定',notificationSettings,'settings-item'),el('p','現在のアプリ：v0.3.3','muted'),button('最新バージョンを確認',safe(async()=>{const r=await fetch(new URL('version.json?t='+Date.now(),appBase),{cache:'no-store'});if(!r.ok)throw Error('最新版を確認できません');const v=await r.json();message('公開中：v'+v.version+' ／ 現在：v0.3.3')})),button('アプリを更新',safe(async()=>{if('serviceWorker' in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.allSettled(regs.filter(r=>r.scope.startsWith(new URL('push/',appBase).href)).map(r=>r.update()))}const u=new URL(appBase);u.searchParams.set('refresh',Date.now());location.replace(u.href)})),button('本棚へ戻る',home));main.append(p)}
 function howTo(p){const d=el('details',undefined,'push-help');d.open=true;d.append(el('summary','通知設定の How to（端末別）'));for(const [heading,body] of [
  ['Windows・Mac（Chrome / Edge / Safari）','① このサイトを開く。② 設定 → 通知設定 → この端末で通知を有効にする。③ ブラウザの確認で許可。④ OSの通知設定でもブラウザの通知を許可。'],
  ['Android（Chromeなど）','① ブラウザでこのサイトを開く。② 設定 → 通知設定から許可する。③ Androidの設定でブラウザの通知が許可されていることを確認。'],
