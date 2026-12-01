@@ -1,4 +1,4 @@
-import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.2.3';
+import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.2.4';
 const $=s=>document.querySelector(s), main=$('#main'), enc=new TextEncoder(), dec=new TextDecoder();
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -238,11 +238,23 @@ async function openBook(id,animate=false){
       const rect=paper.getBoundingClientRect();
       const x=Math.max(4,Math.min(96,((ev.clientX-rect.left)/rect.width)*100));
       const y=Math.max(16,Math.min(92,((ev.clientY-rect.top)/rect.height)*100));
-      await api('/books/'+id+'/stamps','POST',{entry:current.id,stamp:selectedStamp,x,y},id);
-      await openBook(id);
+      if(current.deleted)return;
+      const stamp=selectedStamp;
+      await api('/books/'+id+'/stamps','POST',{entry:current.id,stamp,x,y},id);
+      // Keep the current page, scroll position, and draft intact.
+      if(g!==generation)return;
+      current.stamps=[...(current.stamps||[]),{stamp,x,y}];
+      if(entries[page]?.id===current.id)render();
+      try{
+        const fresh=await api('/books/'+id+'/entries','GET',undefined,id);
+        if(g!==generation)return;
+        const updated=fresh.find(e=>e.id===current.id);
+        if(updated){Object.assign(current,updated);if(entries[page]?.id===current.id)render();}
+      }catch{ /* Saved stamp remains visible; do not retry a successful POST. */ }
     }
     paper.addEventListener('click',ev=>{ if(paper.classList.contains('stamp-placing')) safe(()=>placeStamp(ev))().then?.(()=>paper.classList.remove('stamp-placing')); });
     function render(){
+      const scrollY=window.scrollY;
       const e=entries[page];
       paper.replaceChildren();
       if(!e)return;
@@ -266,6 +278,7 @@ async function openBook(id,animate=false){
       idx.max=Math.max(entries.length,1);
       idx.value=page+1;
       manageButtons.replaceChildren(button('この頁を通報',()=>report(id,e.id)),button('日記帳を通報',()=>report(id,'')));
+      if(paper.isConnected&&window.scrollY!==scrollY)window.scrollTo({top:scrollY,behavior:'instant'});
     }
     render();
     p.append(paper,paging);
