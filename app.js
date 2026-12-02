@@ -1,4 +1,4 @@
-import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.3.4';
+import {API,SYMBOLS,COVER_COUNT,ICON_COUNT,STAMP_COUNT} from './data.js?v=0.3.5';
 const $=s=>document.querySelector(s), main=$('#main'), enc=new TextEncoder(), dec=new TextDecoder();
 const el=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n};
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
@@ -110,7 +110,7 @@ async function home(){
         const card=button('',()=>openBook(b.id),'bookcard');
         card.append(coverNode(b),el('strong',title(b)));
         const meta=el('small');
-        meta.textContent=b.age>=30?'白紙に還った':b.kind==='private'?(b.paired?(b.published?'二人の日記帳・公開':'二人の日記帳・非公開'):'返事を待つ二人の日記帳'):'みんなの交換日記';
+        meta.textContent=b.age>=30?'白紙に還った':b.kind==='private'?((b.published?'二人の日記帳・公開':'二人の日記帳・非公開')+(b.paired?'':'・相手募集中')):'みんなの交換日記';
         const status=el('small');
         status.textContent=b.age>=30?'':(state.books[b.id]?.participant||state.books[b.id]?.seen)&&b.used>(state.books[b.id].seen||0)&&!b.mineLast?'新しい書き込み':b.mineLast?'返事待ち':`${b.used}頁`;
         card.append(meta,status);
@@ -132,7 +132,7 @@ function create(){
   const b=button('二人の日記帳',()=>{kind='private';b.className='active';a.className='';hint.textContent='最初の頁は相手募集のため全員に公開されます。50〜300頁。';visibility.hidden=false});
   choices.append(a,b);
   const hint=el('p','誰でも読み、続きを書けます。','muted');
-  const visibility=el('div');visibility.hidden=true;const pub=el('select');for(const [val,txt] of [['private','非公開（相手確定後は二人のみ）'],['public','公開（相手確定後も誰でも閲覧可能）']]){const o=el('option',txt);o.value=val;pub.append(o)}pub.onchange=()=>{published=pub.value==='public'};label(visibility,'二人の日記帳の公開設定',pub);visibility.append(el('p','公開すると、過去の頁も含めて誰でも読めます。書き込みとスタンプは二人だけです。','muted'));p.append(choices,hint,visibility);
+  const visibility=el('div');visibility.hidden=true;const pub=el('select');for(const [val,txt] of [['private','非公開（相手確定後は二人のみ）'],['public','公開（相手確定後も誰でも閲覧可能）']]){const o=el('option',txt);o.value=val;pub.append(o)}pub.onchange=()=>{published=pub.value==='public'};label(visibility,'二人の日記帳の公開設定',pub);visibility.append(el('p','公開の日記帳は誰でも読めます。非公開でも最初の頁は相手募集のため全員が読めます。相手確定後は二人のみ閲覧できます。どちらも書き込みとスタンプは二人だけです。作成後は公開設定を変更できません。','muted'));p.append(choices,hint,visibility);
   const name=label(p,'タイトル（任意）',input('text','名前のない日記帳でも構いません'));
   name.maxLength=40;
   const body=el('textarea');body.maxLength=2000;body.placeholder='最初の言葉を書き残す。';label(p,'最初の一頁',body);
@@ -162,6 +162,7 @@ function create(){
   p.append(el('p','作成から30日で白紙に還ります。返事が来るまで、次の頁には書けません。','muted'));
   p.append(button('日記を書き残す',safe(async()=>{
     if(!body.value.trim())throw Error('文章を書いてください');
+    if(kind==='private'&&!confirm((published?'公開：相手確定後も誰でも閲覧できます。':'非公開：相手確定までは全員が最初の頁を閲覧でき、確定後は二人だけになります。')+'\n作成後は公開設定を変更できません。この設定で作成しますか？'))return;
     let book;
     try{book=await api('/books','POST',{id,kind,title:name.value,body:body.value,coverFile:selectedCover,published:kind==='private'&&published},id)}
     catch(e){
@@ -191,7 +192,7 @@ async function openBook(id,animate=false){
       touch(id,{seen:b.used,pin:!!old.pin});
       actions.append(button(old.pin?'ピン止め解除':'ピン止め',()=>{touch(id,{pin:!state.books[id].pin});openBook(id)}));
     }
-    if(b.kind==='private'){meta.append(el('small',b.paired?(b.published?'公開中・書き込みは二人のみ':'非公開・二人のみ'):(b.published?'相手募集中・確定後も公開':'相手募集中・確定後は非公開')));if(b.isCreator&&b.age<30&&!b.locked){actions.append(button(b.published?'非公開にする':'公開にする',safe(async()=>{if(!confirm(b.published?'非公開に変更しますか？ すでに読まれた内容や保存されたコピーは取り消せません。':'過去の頁を含めて全員に公開します。相手にも了承を得てから変更してください。公開しますか？'))return;await api('/books/'+id+'/visibility','POST',{published:!b.published},id);await openBook(id)})));}}
+    if(b.kind==='private'){meta.append(el('small',b.paired?(b.published?'公開・書き込みは二人のみ':'非公開・二人のみ'):(b.published?'公開・相手募集中':'非公開・相手募集中（最初の頁は全員閲覧可能）')));}
     const reportToggle=button('管理へ連絡',()=>manage.classList.toggle('open'));
     actions.append(reportToggle);
     top.append(meta,actions);
@@ -358,7 +359,7 @@ async function preparePush(id,kind='book'){
  const k=pushId(id,kind),old=pushPrefs.records[k];if(old&&old.owner!==state.master)throw Error('以前の利用者の通知を解除してください。');
  if(preparedPush.has(k))return preparedPush.get(k);
  const token=old?.token||crypto.randomUUID(),owner=state.master;
- const reg=await activeReg(await navigator.serviceWorker.register(new URL('sw.js?v=0.3.4',appBase),{scope:pushScope(token)}));
+ const reg=await activeReg(await navigator.serviceWorker.register(new URL('sw.js?v=0.3.5',appBase),{scope:pushScope(token)}));
  const sub=await reg.pushManager.getSubscription();const v={token,reg,sub,owner};preparedPush.set(k,v);return v;
 }
 async function enablePush(id,kind='book'){
@@ -386,7 +387,7 @@ function autoPush(id,kind='book'){
  if(pushPrefs.records[pushId(id,kind)]||pushPrefs.disabled?.[pushId(id,kind)])return;
  const owner=state.master;pushQueue=pushQueue.catch(()=>{}).then(async()=>{if(pushPrefs.enabled&&owner===state.master){const {key}=await api('/push/key');if(key)preparedKey=decode64(key);await preparePush(id,kind);return enablePush(id,kind)}}).catch(()=>{});
 }
-function settingsMenu(){start('settings-menu');const p=panel('設定');p.append(button('引き継ぎ',settings,'settings-item'),button('通知設定',notificationSettings,'settings-item'),el('p','現在のアプリ：v0.3.4','muted'),button('最新バージョンを確認',safe(async()=>{const r=await fetch(new URL('version.json?t='+Date.now(),appBase),{cache:'no-store'});if(!r.ok)throw Error('最新版を確認できません');const v=await r.json();message('公開中：v'+v.version+' ／ 現在：v0.3.4')})),button('アプリを更新',safe(async()=>{if('serviceWorker' in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.allSettled(regs.filter(r=>r.scope.startsWith(new URL('push/',appBase).href)).map(r=>r.update()))}const u=new URL(appBase);u.searchParams.set('refresh',Date.now());location.replace(u.href)})),button('本棚へ戻る',home));main.append(p)}
+function settingsMenu(){start('settings-menu');const p=panel('設定');p.append(button('引き継ぎ',settings,'settings-item'),button('通知設定',notificationSettings,'settings-item'),el('p','現在のアプリ：v0.3.5','muted'),button('最新バージョンを確認',safe(async()=>{const r=await fetch(new URL('version.json?t='+Date.now(),appBase),{cache:'no-store'});if(!r.ok)throw Error('最新版を確認できません');const v=await r.json();message('公開中：v'+v.version+' ／ 現在：v0.3.5')})),button('アプリを更新',safe(async()=>{if('serviceWorker' in navigator){const regs=await navigator.serviceWorker.getRegistrations();await Promise.allSettled(regs.filter(r=>r.scope.startsWith(new URL('push/',appBase).href)).map(r=>r.update()))}const u=new URL(appBase);u.searchParams.set('refresh',Date.now());location.replace(u.href)})),button('本棚へ戻る',home));main.append(p)}
 function howTo(p){const d=el('details',undefined,'push-help');d.open=true;d.append(el('summary','通知設定の How to（端末別）'));for(const [heading,body] of [
  ['Windows・Mac（Chrome / Edge / Safari）','① このサイトを開く。② 設定 → 通知設定 → この端末で通知を有効にする。③ ブラウザの確認で許可。④ OSの通知設定でもブラウザの通知を許可。'],
  ['Android（Chromeなど）','① ブラウザでこのサイトを開く。② 設定 → 通知設定から許可する。③ Androidの設定でブラウザの通知が許可されていることを確認。'],

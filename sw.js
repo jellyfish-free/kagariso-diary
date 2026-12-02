@@ -1,4 +1,4 @@
-// v0.3.4
+// v0.3.5
 self.addEventListener('install',e=>e.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 const base=new URL('../../',self.registration.scope);
