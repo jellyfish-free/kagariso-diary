@@ -86,3 +86,7 @@ header{position:relative;padding-top:48px}header .transfer-link{position:absolut
 .paper-frame .paper .stamp{width:46px;max-width:none;}
 
 .paper-frame .paper{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+
+/* v0.3.4: unique fallback bookmark */
+.extra-mark{display:inline-block;border:1px solid currentColor;border-radius:4px;padding:2px 5px;font-size:12px;white-space:nowrap}
+.bookmeta small{font-size:13px}
